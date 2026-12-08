@@ -42,7 +42,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from . import inventory
-from .access import iso, kind_allowed, rights_for
+from .access import iso, kind_allowed, rights_for, signing_key_ok
 from .models import Device
 
 log = logging.getLogger('api.bridge')
@@ -88,7 +88,7 @@ def is_ticket(token) -> bool:
 
 def read_ticket(token: str) -> tuple[str, str] | None:
     """(model_email, viewer_email) d'un ticket valide et non expiré ; None sinon."""
-    if not is_ticket(token):
+    if not is_ticket(token) or not signing_key_ok():
         return None
     try:
         # max_age : seconde barrière, indépendante du champ `exp` signé.
@@ -163,6 +163,10 @@ def model_speakers(model_email: str) -> list[dict]:
 def model_cameras(request):
     # 1. Clé — avant toute autre chose, méthode comprise.
     if not key_ok(request.META.get('HTTP_AUTHORIZATION')):
+        return _not_found()
+    if not signing_key_ok():
+        # SECRET_KEY publique : un ticket serait falsifiable — pont désactivé.
+        log.error('Pont désactivé : SECRET_KEY absente ou laissée à une valeur publique.')
         return _not_found()
     if request.method != 'POST':
         return JsonResponse({'detail': 'Méthode non autorisée.'}, status=405,

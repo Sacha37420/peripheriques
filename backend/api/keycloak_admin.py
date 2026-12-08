@@ -44,7 +44,7 @@ def _token() -> str:
             timeout=_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise KeycloakAdminError(f'Keycloak injoignable : {exc}') from exc
+        raise KeycloakAdminError(f'Keycloak injoignable : {type(exc).__name__}') from exc
     if resp.status_code != 200:
         raise KeycloakAdminError(f'Auth service account échouée (HTTP {resp.status_code}).')
     data = resp.json()
@@ -60,7 +60,7 @@ def _get(path: str, **kwargs):
                             headers={'Authorization': f'Bearer {_token()}'},
                             timeout=_TIMEOUT, **kwargs)
     except requests.RequestException as exc:
-        raise KeycloakAdminError(f'Appel Keycloak échoué (GET {path}) : {exc}') from exc
+        raise KeycloakAdminError(f'Appel Keycloak échoué (GET {path}) : {type(exc).__name__}') from exc
     if resp.status_code >= 400:
         raise KeycloakAdminError(f'Keycloak GET {path} → HTTP {resp.status_code}')
     return resp.json()

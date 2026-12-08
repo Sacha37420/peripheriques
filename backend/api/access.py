@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from django.conf import settings
+
 from .models import Device, Grant
 
 CAPS = ('video', 'audio', 'speaker')
@@ -79,6 +81,20 @@ def tracks_at(rights: Rights, instant: datetime) -> list[str]:
         cap for cap in TRACK_CAPS
         if rights[cap].allowed and rights[cap].since is not None and rights[cap].since <= instant
     ]
+
+
+# ── Clé de signature des tickets ─────────────────────────────────────────────
+
+# Les tickets du pont (`pt1.`) et de la relecture sont signés par SECRET_KEY
+# (`django.core.signing`). Une valeur connue de tous (défaut de settings.py, gabarit
+# .env.example, vide) permettrait à quiconque d'en fabriquer pour n'importe quel email :
+# aucun ticket n'est alors ni émis ni accepté.
+PUBLIC_SECRET_KEYS = frozenset({'', 'CHANGE_ME'})
+
+
+def signing_key_ok() -> bool:
+    key = (getattr(settings, 'SECRET_KEY', '') or '').strip()
+    return key not in PUBLIC_SECRET_KEYS and not key.startswith('django-insecure')
 
 
 # ── Horodatages (convention commune du contrat : ISO 8601 UTC avec `Z`) ──────

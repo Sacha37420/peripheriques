@@ -231,6 +231,16 @@ class TicketHookTests(Case):
             self.assertEqual(self.hook(path, token=tok, sid='x', protocol=protocol), 401, what)
         self.assertFalse(MediaSession.objects.exists())
 
+    def test_ticket_signed_with_public_secret_key_refused(self):
+        # SECRET_KEY laissée à une valeur publique : un ticket fabriqué avec elle (droit réel
+        # du modèle, signature exacte) est refusé, et le pont n'en émet aucun.
+        for public in ('django-insecure-peripheriques-change-in-production', 'CHANGE_ME'):
+            with self.subTest(cle=public), override_settings(SECRET_KEY=public):
+                tok, _ = bridge.issue_ticket(MODEL, VIEWER)
+                self.assertEqual(self.hook(f'webcam/{CAM}/video', token=tok, sid='x'), 401)
+                self.assertEqual(self.ask().status_code, 404)
+        self.assertFalse(MediaSession.objects.exists())
+
     def test_ticket_of_model_without_right_refused(self):
         # Un ticket signé pour un email qui n'a aucun droit (forgé avec la vraie clé).
         tok, _ = bridge.issue_ticket(OTHER, VIEWER)
