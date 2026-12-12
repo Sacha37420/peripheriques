@@ -58,11 +58,11 @@ du lab). [C] constaté, [D] déduit.
 - `chantiers/peripheriques/INTEGRATION.md` parle encore de `peripheriques-media` et de la Bbox.
 **Tâches :**
 - [x] Cocher ou corriger les cases du Lot 1 et démêler son « Vérifié le » — fait le 2026-11-08 (travail de nuit)
-- [ ] Archiver ou réécrire `INTEGRATION.md` (fichier d'architecte)
-- [ ] `README.md` : droits par email, rôle de lab-media, page Périphériques, limites (H.264 dans le runner)
+- [ ] Archiver ou réécrire `INTEGRATION.md` (fichier d'architecte) — hors de ce dépôt (`chantiers/` du lab), non touché par le relais
+- [x] `README.md` : droits par email, rôle de lab-media, page Périphériques, limites (H.264 dans le runner)
 **Tests à passer avant de clore le lot :**
-- [ ] Relecture ; `validate-app.sh peripheriques --quality-only` vert
-**Vérifié le :**
+- [ ] Relecture ; `validate-app.sh peripheriques --quality-only` vert — script du lab, non lançable depuis cet espace
+**Vérifié le :** 2026-12-09 — `README.md` créé et relu face au code (réglages, pages, routes présents) ; `INTEGRATION.md` et `validate-app.sh` hors de cet espace, donc lot laissé « à faire ». PR du relais `relais/feuille-peripheriques-2` — livré à sa fusion (pour la partie README).
 
 ## Lot 3 — Vérifications manuelles en conditions réelles   ·   statut : à faire
 **Objectif :** Ⓟ prouver ce que le runner ne peut pas voir.
