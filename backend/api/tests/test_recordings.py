@@ -20,7 +20,7 @@ from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from django.core import signing
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from api import recordings
 from api.media_client import MediaError
@@ -237,6 +237,19 @@ class RecordingTicketTests(RecordingsBase):
         self.assertEqual(payload, {'email': MEMBER, 'device': 'webcam-ancienne',
                                    'start': '2026-10-04T11:00:00Z', 'duration': 600,
                                    'tracks': ['video']})
+
+    def test_cle_secrete_publique_ni_ticket_ni_flux(self):
+        # SECRET_KEY laissée au défaut public de settings.py : quiconque fabriquerait un ticket.
+        self.grant(video_since=utc(2026, 1, 1))
+        public = 'django-insecure-peripheriques-change-in-production'
+        forged = signing.dumps({'email': MEMBER, 'device': 'webcam-ancienne',
+                                'start': '2026-10-04T11:00:00Z', 'duration': 600,
+                                'tracks': ['video']}, key=public, salt=recordings.TICKET_SALT)
+        with override_settings(SECRET_KEY=public), \
+                mock.patch('api.media_client.playback_get') as pg:
+            self.assertEqual(self.ticket(self.member).status_code, 503)
+            self.assertEqual(self.client.get(STREAM_PATH, {'ticket': forged}).status_code, 403)
+        pg.assert_not_called()
 
     def test_ticket_avant_since_403(self):
         self.grant(video_since=utc(2026, 10, 4, 10))

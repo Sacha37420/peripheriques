@@ -39,7 +39,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import media_client
-from .access import can_view, iso, parse_iso, rights_for, tracks_at
+from .access import can_view, iso, parse_iso, rights_for, signing_key_ok, tracks_at
 from .models import Device
 
 log = logging.getLogger(__name__)
@@ -159,6 +159,11 @@ class RecordingTicketView(APIView):
     """POST /api/recordings/ticket/  {device, start, duration_s}"""
 
     def post(self, request):
+        if not signing_key_ok():
+            # SECRET_KEY publique : un ticket serait falsifiable (cf. access.signing_key_ok).
+            log.error('Relecture : SECRET_KEY absente ou laissée à une valeur publique.')
+            return Response({'detail': 'Relecture indisponible (configuration du serveur).'},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
         data = request.data if isinstance(request.data, dict) else {}
         duration = data.get('duration_s')
         if (not isinstance(duration, int) or isinstance(duration, bool)
@@ -319,7 +324,7 @@ class _Remux:
 def recording_stream(request):
     """GET /api/recordings/stream/?ticket=… — vue Django simple, sans Bearer."""
     raw = request.GET.get('ticket')
-    if not raw:
+    if not raw or not signing_key_ok():
         return _forbidden()
     try:
         payload = signing.loads(raw, salt=TICKET_SALT,

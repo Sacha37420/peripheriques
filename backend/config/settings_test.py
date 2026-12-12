@@ -9,6 +9,10 @@ from .settings import *  # noqa: F401,F403
 
 DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}}
 
+# Clé propre aux tests : le défaut de settings.py est public, et les tickets signés
+# (pont, relecture) sont refusés sous une clé publique (api.access.signing_key_ok).
+SECRET_KEY = 'cle-django-de-test-sans-rapport-avec-le-service'
+
 KEYCLOAK_CLIENT_ID = 'peripheriques'
 KEYCLOAK_REQUIRED_GROUPS = 'developers,famille,amis'
 PERIPHERIQUES_ADMIN_GROUPS = 'developers'
