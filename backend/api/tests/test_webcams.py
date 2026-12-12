@@ -113,6 +113,7 @@ class InventorySyncTests(WebcamCase):
             'last_seen': '2026-10-17T07:12:40Z',
             'paths': {'av': f'webcam/{CAM}/av', 'video': f'webcam/{CAM}/video', 'audio': None,
                       'talk': None},
+            'output': None,                     # haut-parleur seulement (contrat haut-parleur v2)
             'listed': True, 'grants': 0,
         })
         mic = body['items'][2]

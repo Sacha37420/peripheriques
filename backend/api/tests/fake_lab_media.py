@@ -32,10 +32,20 @@ def device_item(dev_id='usb-32e4-9230-p3-4', model='HD USB Camera', has_audio=Fa
     }
 
 
+def output_item(**changes):
+    """`output` d'un haut-parleur (contrat haut-parleur v2, I1 v2 §9.4) — sortie audible par
+    défaut ; `changes` remplace des champs (une clé à None la met à null)."""
+    out = {'plugged': True, 'volume_pct': 80, 'muted': False, 'auto_muted_by': None,
+           'audible': True, 'min_volume_pct': 20, 'checked_at': '2026-11-26T10:00:00.123456789Z'}
+    out.update(changes)
+    return out
+
+
 def speaker_item(dev_id='hp-jack', model='Haut-parleur (prise jack)', state='idle',
-                 connected=None):
-    """Haut-parleur de `GET /v1/devices` (contrat haut-parleur v1, I1) — recopié du contrat."""
-    return {
+                 connected=None, output=None):
+    """Haut-parleur de `GET /v1/devices` (contrat haut-parleur v1, I1) — recopié du contrat.
+    `output` (I1 v2) n'est posé que s'il est donné : par défaut, lab-media d'avant la v2."""
+    item = {
         'id': dev_id, 'kind': 'speaker', 'model': model,
         'vendor_id': '', 'product_id': '', 'serial': '', 'usb_port': '',
         'has_audio': False, 'connected': (state != 'offline') if connected is None else connected,
@@ -43,6 +53,19 @@ def speaker_item(dev_id='hp-jack', model='Haut-parleur (prise jack)', state='idl
         'first_seen': '2026-11-05T10:00:00+01:00', 'last_seen': '2026-11-05T10:00:00+01:00',
         'paths': {'av': None, 'video': None, 'audio': None, 'talk': f'speaker/{dev_id}'},
     }
+    if output is not None:
+        item['output'] = output
+    return item
+
+
+def loop_item(**changes):
+    """Objet `loop` (contrat haut-parleur v3, I6 §10.4) — boucle acceptée, en attente du lecteur
+    par défaut ; `changes` remplace des champs."""
+    loop = {'active': True, 'state': 'pending', 'play_count': 0, 'repetitions': None,
+            'started_at': '2026-11-27T10:00:00.123456789Z', 'duration_s': None,
+            'error_detail': None}
+    loop.update(changes)
+    return loop
 
 
 LEGACY_ITEM = {
@@ -91,6 +114,12 @@ class FakeLabMedia:
         self.garbage = False          # réponses 200 non-JSON
         self.calls: list[tuple] = []  # (méthode, chemin, query dict, authentifié ?)
         self.bodies: list = []        # corps JSON reçus (PATCH)
+        # Boucle (contrat haut-parleur v3, I6) : `loop_route=False` ⇒ lab-media d'avant I6 (la
+        # route n'existe pas : 404 not_found) ; `loop_status` force un code sur PUT/DELETE ;
+        # `loop_puts` : (id, Content-Type, octets, query) de chaque PUT reçu.
+        self.loop_route = True
+        self.loop_status: int | None = None
+        self.loop_puts: list[tuple] = []
         fake = self
 
         def own_paths():
@@ -134,6 +163,9 @@ class FakeLabMedia:
                     return self._json(401, {'error': 'unauthorized', 'detail': 'Identifiants de contrôle requis.'},
                                       {'WWW-Authenticate': 'Basic realm="lab-media"'})
                 parts = [p for p in url.path.split('/') if p]
+                if len(parts) == 4 and parts[:2] == ['v1', 'speakers'] and parts[3] == 'loop' \
+                        and method in ('PUT', 'DELETE'):
+                    return self._loop(method, parts[2], query, raw_body)
                 if parts[:2] == ['v1', 'paths'] and len(parts) > 2 and method == 'GET':
                     path = '/'.join(parts[2:])
                     if path not in own_paths():
@@ -209,8 +241,58 @@ class FakeLabMedia:
                     return None
                 return self._err(404, 'not_found')
 
+            def _empty(self, code):
+                self.send_response(code)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def _loop(self, method, dev_id, query, raw_body):
+                """I6 : formes et codes du contrat haut-parleur v3 §10.4."""
+                if not fake.loop_route:
+                    return self._err(404, 'not_found')
+                dev = next((d for d in fake.devices
+                            if d['id'] == dev_id and d.get('kind') == 'speaker'), None)
+                if dev is None:
+                    return self._err(404, 'unknown_device')
+                if method == 'DELETE':
+                    if fake.loop_status:
+                        return self._err(fake.loop_status, 'media_unavailable')
+                    loop = dev.get('loop')
+                    if isinstance(loop, dict) and loop.get('active'):
+                        loop.update(active=False, state='stopped')
+                    return self._empty(204)
+                fake.loop_puts.append((dev_id, self.headers.get('Content-Type'), raw_body, query))
+                if fake.loop_status:
+                    return self._err(fake.loop_status, {409: 'loop_busy', 413: 'too_large',
+                                                        415: 'unsupported_media',
+                                                        400: 'bad_repetitions'}.get(
+                                                            fake.loop_status, 'media_unavailable'))
+                if self.headers.get('Content-Type') not in ('audio/webm', 'audio/ogg', 'audio/mp4'):
+                    return self._err(415, 'unsupported_media')
+                if len(raw_body) > 5 * 1024 * 1024:
+                    return self._err(413, 'too_large')
+                reps = query.get('repetitions')
+                if reps is not None and not (reps.isdigit() and 1 <= int(reps) <= 1000):
+                    return self._err(400, 'bad_repetitions')
+                current = dev.get('loop')
+                if isinstance(current, dict) and current.get('active'):
+                    return self._err(409, 'loop_busy')
+                dev['loop'] = loop_item(repetitions=int(reps) if reps else None)
+                if fake.garbage:
+                    raw = b'<html>pas du json</html>'
+                    self.send_response(201)
+                    self.send_header('Content-Type', 'text/html')
+                    self.send_header('Content-Length', str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return None
+                return self._json(201, dev['loop'])
+
             def do_GET(self):
                 self._handle('GET')
+
+            def do_PUT(self):
+                self._handle('PUT')
 
             def do_POST(self):
                 self._handle('POST')

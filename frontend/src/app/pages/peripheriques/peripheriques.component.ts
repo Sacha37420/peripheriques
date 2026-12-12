@@ -1,9 +1,11 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { ApiService } from '../../core/api.service';
 import {
   AdminDevice, AdminDeviceList, AdminDevicePatch, DeviceState, STATE_LABEL, apiErrorMessages,
 } from '../../core/models';
 import { fmtDateTime } from '../../core/paris-time';
+import { talkBlockReason } from '../../core/speaker-output';
+import { SpeakerOutputComponent } from '../../shared/speaker-output/speaker-output.component';
 
 const LABEL_MAX = 60;
 
@@ -28,10 +30,11 @@ const STATE_CLASS: Record<DeviceState, string> = {
 @Component({
   selector: 'app-peripheriques',
   standalone: true,
+  imports: [SpeakerOutputComponent],
   templateUrl: './peripheriques.component.html',
   styleUrl: './peripheriques.component.scss',
 })
-export class PeripheriquesComponent implements OnInit {
+export class PeripheriquesComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
 
   readonly labelMax = LABEL_MAX;
@@ -49,8 +52,23 @@ export class PeripheriquesComponent implements OnInit {
   readonly drafts = signal<Record<string, string>>({});
   readonly confirming = signal<string | null>(null);
 
+  /** Instant courant, pour l'âge des mesures de sortie des haut-parleurs. */
+  readonly now = signal(Date.now());
+  private clock?: ReturnType<typeof setInterval>;
+
   ngOnInit(): void {
     this.load();
+    this.clock = setInterval(() => this.now.set(Date.now()), 5_000);
+  }
+
+  ngOnDestroy(): void {
+    clearInterval(this.clock);
+  }
+
+  /** Haut-parleur : pourquoi « Parler » serait désactivé sur Direct (null = audible). */
+  talkReason(d: AdminDevice): string | null {
+    const ready = d.connected && (d.state === 'idle' || d.state === 'talking');
+    return talkBlockReason(d.output, ready, d.state);
   }
 
   load(): void {

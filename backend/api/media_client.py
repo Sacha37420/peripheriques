@@ -13,6 +13,8 @@ qu'aux chemins de l'app :
     GET    /v1/devices                            inventaire des périphériques (webcams, I1)
     PATCH  /v1/devices/<id>  {"record": bool}     interrupteur d'enregistrement
     DELETE /v1/devices/<id>                       oubli d'un périphérique débranché
+    PUT    /v1/speakers/<id>/loop?repetitions=N   boucle imposée (contrat haut-parleur v3, I6)
+    DELETE /v1/speakers/<id>/loop                 arrêt de la boucle (idempotent)
 
 Brique injoignable, réponse inattendue ou identifiants refusés : `MediaError`
 (ou `False` pour `path_ready`). Aucune de ces pannes n'ouvre quoi que ce soit —
@@ -191,3 +193,66 @@ def forget_device(device_id: str) -> None:
     if resp.status_code in (400, 404, 409):
         raise DeviceRefused(resp.status_code, _error_code(resp))
     raise MediaError(f'oubli d\'un périphérique → HTTP {resp.status_code}')
+
+
+# ── Boucle imposée sur un haut-parleur (contrat haut-parleur v3, I6) ──────────
+
+# Types admis par I6 (sans paramètre : « audio/webm;codecs=opus » est ramené à « audio/webm »
+# par l'appelant avant envoi).
+LOOP_TYPES = ('audio/webm', 'audio/ogg', 'audio/mp4')
+LOOP_MAX_BYTES = 5 * 1024 * 1024
+LOOP_MAX_REPETITIONS = 1000
+# Codes de forme d'I6 relayés tels quels à l'appelant (pont I7, routes Keycloak).
+LOOP_REFUSALS = {409: 'loop_busy', 413: 'too_large', 415: 'unsupported_media',
+                 400: 'bad_repetitions'}
+
+
+class LoopRefused(MediaError):
+    """lab-media a refusé la boucle pour une raison de forme ou d'état (409, 413, 415, 400) :
+    `status` et `code` à relayer tels quels."""
+
+    def __init__(self, status: int, code: str):
+        super().__init__(f'boucle refusée : HTTP {status} {code}')
+        self.status = status
+        self.code = code
+
+
+def _loop_url(speaker_id: str) -> str:
+    return f'/v1/speakers/{quote(speaker_id, safe="")}/loop'
+
+
+def put_loop(speaker_id: str, data: bytes, content_type: str, repetitions: int | None):
+    """Pose une boucle (I6). Rend l'objet `loop` brut de la réponse 201 (à valider par
+    l'appelant ; None s'il n'est pas un objet JSON). `LoopRefused` sur 409/413/415/400.
+
+    Un `404` est une `MediaError` (⇒ 502), jamais « haut-parleur inconnu » : l'appelant a déjà
+    vérifié que le haut-parleur est connu ici, et un lab-media d'avant I6 répond 404 sur une
+    route qu'il n'a pas encore — ce n'est pas au demandeur de croire que le haut-parleur
+    n'existe pas."""
+    if content_type not in LOOP_TYPES:
+        raise ValueError(content_type)
+    params = {} if repetitions is None else {'repetitions': str(int(repetitions))}
+    resp = _request('PUT', _loop_url(speaker_id), what='pose d\'une boucle',
+                    timeout=(_TIMEOUT, 30), data=data, params=params,
+                    headers={'Content-Type': content_type})
+    if resp.status_code == 201:
+        try:
+            body = resp.json()
+        except ValueError:
+            return None
+        return body if isinstance(body, dict) else None
+    if resp.status_code in LOOP_REFUSALS:
+        code = _error_code(resp) or LOOP_REFUSALS[resp.status_code]
+        # Code inattendu : on relaie le code fixe du contrat pour ce statut, rien d'autre.
+        if code not in LOOP_REFUSALS.values():
+            code = LOOP_REFUSALS[resp.status_code]
+        raise LoopRefused(resp.status_code, code)
+    raise MediaError(f'pose d\'une boucle → HTTP {resp.status_code}')
+
+
+def delete_loop(speaker_id: str) -> None:
+    """Arrête la boucle et efface le message (204, idempotent). Tout autre code — 404 compris
+    (lab-media d'avant I6) — est une `MediaError`."""
+    resp = _request('DELETE', _loop_url(speaker_id), what='arrêt d\'une boucle')
+    if resp.status_code != 204:
+        raise MediaError(f'arrêt d\'une boucle → HTTP {resp.status_code}')

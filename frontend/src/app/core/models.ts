@@ -26,6 +26,48 @@ export interface StreamPaths {
   talk: string | null;
 }
 
+/**
+ * État réel de la sortie d'un haut-parleur (contrat haut-parleur v2, I1 v2 §9.4), recopié de
+ * lab-media par le backend. AFFICHAGE SEUL : rien ne se règle depuis l'app. `audible` est
+ * décidé par lab-media (seuil compris), jamais recalculé ici. null = état inconnu.
+ */
+export interface SpeakerOutput {
+  /** Prise déclarée branchée ; null si non déclarée ou illisible. */
+  plugged: boolean | null;
+  /** Volume effectif en % ; null si illisible. */
+  volume_pct: number | null;
+  /** Un interrupteur de la chaîne est coupé ; null si illisible. */
+  muted: boolean | null;
+  /** Prise qui coupe celle-ci (Auto-Mute), ou null. */
+  auto_muted_by: string | null;
+  audible: boolean;
+  min_volume_pct: number;
+  /** Dernière lecture du mixeur (ISO 8601 UTC « Z ») ; null si jamais mesurée. */
+  checked_at: string | null;
+}
+
+/** État d'une boucle imposée (contrat haut-parleur v3, I6 §10.4). */
+export type LoopState = 'pending' | 'playing' | 'suspended' | 'finished' | 'stopped' | 'error';
+
+/**
+ * Écoute en boucle imposée sur un haut-parleur (contrat haut-parleur v3, I6), recopiée de
+ * lab-media par le backend. null = aucune boucle connue (ou état illisible).
+ */
+export interface SpeakerLoop {
+  /** Vrai pour pending, playing, suspended. */
+  active: boolean;
+  state: LoopState;
+  /** Lectures COMPLÈTES jouées. */
+  play_count: number;
+  /** Nombre de lectures voulu ; null = sans fin. */
+  repetitions: number | null;
+  started_at: string;
+  /** Durée du message en secondes ; null tant que non mesurée. */
+  duration_s: number | null;
+  /** Phrase sans secret, seulement en erreur. */
+  error_detail: string | null;
+}
+
 /** Sorte de périphérique (contrat haut-parleur, I1). */
 export type DeviceKind = 'webcam' | 'speaker';
 
@@ -43,6 +85,10 @@ export interface Device {
   audio: Capability;
   /** « Parler » : publier sa voix sur un haut-parleur. */
   speaker: Capability;
+  /** Haut-parleur : état de la sortie (null = inconnu ; toujours null pour une webcam). */
+  output: SpeakerOutput | null;
+  /** Haut-parleur : boucle imposée (null = aucune connue ; toujours null pour une webcam). */
+  loop: SpeakerLoop | null;
 }
 
 /** État d'inventaire (I1) ; '' = état inconnu. idle/talking : haut-parleur. */
@@ -78,6 +124,8 @@ export interface AdminDevice {
   first_seen: string | null;
   last_seen: string | null;
   paths: StreamPaths;
+  /** Haut-parleur : état de la sortie (null = inconnu ; toujours null pour une webcam). */
+  output: SpeakerOutput | null;
   /** Faux : absent de la dernière liste lue chez lab-media. */
   listed: boolean;
   grants: number;
@@ -239,6 +287,6 @@ export interface CutoffState {
   /** Webcams dont l'enregistrement a été arrêté par la coupure et sera rétabli. */
   paused: CutoffDevice[];
   failures: CutoffFailure[];
-  /** Étapes qui n'ont pas pu joindre le serveur média : 'sessions' | 'inventory'. */
+  /** Étapes qui n'ont pas pu joindre le serveur média : 'sessions' | 'loops' | 'inventory'. */
   media_errors: string[];
 }

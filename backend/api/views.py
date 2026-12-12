@@ -12,7 +12,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import cutoff, inventory, keycloak_admin, media_client
+from . import cutoff, inventory, keycloak_admin, loops, media_client
 from .access import CAPS, has_any, iso, now_s, rights_for
 from .kick import kick_paths, kick_revoked
 from .models import Cutoff, Device, Grant
@@ -71,10 +71,71 @@ class DeviceListView(APIView):
                 'online': _online(device),
                 'has_audio': device.has_audio,
                 'paths': device.paths(),
+                # Haut-parleur : état réel de la sortie (I1 v2), affichage seul ; null = inconnu.
+                'output': device.output_view(),
+                # Haut-parleur : boucle imposée (I6 / I1 v3) ; null = aucune connue.
+                'loop': device.loop_view(),
                 **{cap: {'allowed': rights[cap].allowed, 'since': iso(rights[cap].since)}
                    for cap in CAPS},
             })
         return Response(out)
+
+
+CUTOFF_LOOP = ("Le direct est coupé par un administrateur : impossible d'imposer une écoute en "
+               "boucle avant son rétablissement.")
+NO_SPEAKER_RIGHT = "Vous n'avez pas le droit Parler sur ce haut-parleur."
+
+
+class DeviceLoopView(APIView):
+    """/api/devices/<slug>/loop/ (contrat haut-parleur v3, §10.8) — page Direct, jeton Keycloak.
+
+    POST (multipart : audio, repetitions vide = sans fin) : impose une boucle — droit « Parler »
+    de l'utilisateur **et** coupure inactive, comme pour parler. DELETE : l'arrête — tout
+    titulaire du droit « Parler » sur ce haut-parleur. Réponses de lab-media relayées comme par
+    le pont (201 + loop, 409, 413, 415, 400, 502)."""
+
+    def _device(self, request, slug):
+        device = loops.speaker(slug)
+        if device is None:
+            return None, Response({'detail': 'Haut-parleur inconnu.'}, status=404)
+        if not loops.may_speak(request.user.email, device):
+            return None, Response({'error': 'forbidden', 'detail': NO_SPEAKER_RIGHT}, status=403)
+        return device, None
+
+    def post(self, request, slug):
+        if loops.too_long(request.META.get('CONTENT_LENGTH')):
+            err = loops.LoopError(413, 'too_large')
+            return Response(err.body(), status=err.status)
+        device, refusal = self._device(request, slug)
+        if refusal is not None:
+            return refusal
+        if Cutoff.is_active():
+            return Response({'error': 'cutoff', 'detail': CUTOFF_LOOP}, status=403)
+        if request.content_type.split(';', 1)[0].strip() != 'multipart/form-data':
+            err = loops.LoopError(400, 'bad_request')
+            return Response(err.body(), status=err.status)
+        files = request.FILES
+        data = request.POST
+        if set(files) != {'audio'} or len(files.getlist('audio')) != 1 \
+                or set(data) - {'repetitions'} or len(data.getlist('repetitions')) > 1:
+            err = loops.LoopError(400, 'bad_request')
+            return Response(err.body(), status=err.status)
+        try:
+            upload = loops.check_upload(files.get('audio'), data.get('repetitions'))
+            code, loop = loops.impose(device, upload, email=request.user.email, origin='keycloak')
+        except loops.LoopError as err:
+            return Response(err.body(), status=err.status)
+        return Response(loop, status=code)
+
+    def delete(self, request, slug):
+        device, refusal = self._device(request, slug)
+        if refusal is not None:
+            return refusal
+        try:
+            loops.stop(device, by=request.user.email, origin='keycloak')
+        except loops.LoopError as err:
+            return Response(err.body(), status=err.status)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class GrantViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
@@ -147,6 +208,7 @@ class GrantViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
             grant.save()
         if revoked:
             kick_revoked(grant.email, grant.device)
+            loops.stop_revoked(grant.email, grant.device)
         return Response(GrantSerializer(grant).data)
 
     def update(self, request, *args, **kwargs):  # PUT
@@ -157,6 +219,7 @@ class GrantViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
         email, device = grant.email, grant.device
         grant.delete()
         kick_revoked(email, device)
+        loops.stop_revoked(email, device)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -216,6 +279,7 @@ def admin_device(device: Device, grants: int | None = None) -> dict:
         'first_seen': iso(device.first_seen),
         'last_seen': iso(device.last_seen),
         'paths': device.paths(),
+        'output': device.output_view(),
         'listed': device.listed,
         'grants': device.grants.count() if grants is None else grants,
     }

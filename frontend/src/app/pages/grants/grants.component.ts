@@ -238,6 +238,7 @@ export class GrantsComponent implements OnInit {
 
   mediaErrorText(code: string): string {
     if (code === 'sessions') return 'Les lectures en cours n’ont pas toutes pu être interrompues.';
+    if (code === 'loops') return 'Des écoutes en boucle n’ont pas pu être arrêtées : réactivez la coupure pour réessayer.';
     if (code === 'inventory') return 'La liste des webcams n’a pas pu être relue : le dernier état connu a été utilisé.';
     return 'Une étape n’a pas pu joindre le serveur média.';
   }

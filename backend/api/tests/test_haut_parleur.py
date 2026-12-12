@@ -463,7 +463,7 @@ class SpeakerBridgeTests(SpeakerCase):
         self.assertEqual(body['devices'], [])
         self.assertEqual(body['speakers'], [{'id': HP, 'label': 'Haut-parleur (prise jack)',
                                              'connected': True, 'state': 'idle',
-                                             'paths': {'talk': TALK}}])
+                                             'loop': None, 'paths': {'talk': TALK}}])
         self.assertTrue(body['ticket'].startswith('pt1.'))
         self.assertIsNotNone(body['expires_at'])
         self.assertEqual(bridge.read_ticket(body['ticket']), (MODEL, VIEWER))
@@ -500,4 +500,5 @@ class SpeakerBridgeTests(SpeakerCase):
         inventory.invalidate()
         self.admin_list()
         self.assertEqual(self.ask().json()['speakers'][0], {'id': HP, 'label': 'Haut-parleur (prise jack)',
-                                'connected': False, 'state': 'offline', 'paths': {'talk': TALK}})
+                                'connected': False, 'state': 'offline', 'loop': None,
+                                'paths': {'talk': TALK}})

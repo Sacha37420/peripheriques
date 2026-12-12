@@ -171,3 +171,51 @@ sans écart ; 0008 jouée avant/arrière/avant sur PostgreSQL jetable ; sept mut
 haut-parleur seul, « Parler » sur webcam) chacune détectée ; `npm run build` vert. Non vérifié :
 lab-media et MediaMTX réels (relais `publish`, code exact du refus « déjà un publieur »), navigateur
 réel (micro, WHIP), son réel.
+**Contrat v2 (2026-11-26, §9 — état réel de la sortie, affichage seul) :**
+- [x] Migration 0009 (additive, nullable) : `Device.output` (JSON) — instantané validé de `output`
+  d'I1 v2 ; un seul champ plutôt que sept colonnes (recopié d'un bloc, jamais filtré ni modifié ici)
+- [x] Inventaire (`parse_output`) : validation stricte (booléens ou null, 0–100 hors booléen,
+  `auto_muted_by` ≤ 64 car. sans contrôle, `checked_at` RFC 3339 avec fuseau, ramené en UTC) ; un
+  seul champ faux ⇒ sortie inconnue (null) ; clés inconnues jamais recopiées. `audible` recopié,
+  jamais recalculé, forcé à faux hors `idle`/`talking` (error, offline, état inconnu) et sans date
+- [x] Pont I4 v3 : `output` entre `state` et `paths` ; sortie inconnue ⇒ clé absente (§9.6) ;
+  jamais pcm, carte, error_detail. `/api/devices/` et `/api/admin/devices/` : `output` (null si inconnu)
+- [x] Le hook ne consulte pas `audible` (§9.8) — tests dédiés
+- [x] Frontend : Direct (prise Branché/Débranché/Inconnu, volume, « coupé », « coupé par <prise> », âge
+  de la mesure > 10 s ; « Parler » désactivé, jamais masqué, raison visible + infobulle ; parole en
+  cours jamais coupée ; état des haut-parleurs relu toutes les 10 s si la page est visible) ;
+  Périphériques (mêmes informations + « Parler possible / impossible — raison »). Aucun réglage.
+**Vérifié le :** 2026-11-26 — non déployé. `essai.sh peripheriques` (`settings_test`) : 260 tests OK
+(25 nouveaux dans `test_sortie_haut_parleur`, 2 assertions de forme étendues de `output`) ;
+`makemigrations --check` sans écart ; 0009 jouée avant/arrière/avant sur PostgreSQL jetable ;
+`ng build` vert. Non vérifié : `output` réel de lab-media (secteur L), navigateur réel.
+**Contrat v3 (2026-11-27, §10 — écoute en boucle imposée) :**
+- [x] Migration 0010 (additive) : `Device.loop` (JSON, objet `loop` d'I1 v3 validé) et journal
+  `SpeakerLoop` (`speaker_loops` : haut-parleur, `email` dont le droit « Parler » a servi — modèle
+  pour le pont, utilisateur pour Keycloak —, `viewer_email`, `origin` bridge/keycloak, taille,
+  répétitions, `started_at`, arrêt : date, raison stopped/revoked, auteur). Le message n'est jamais gardé
+- [x] Client I6 (`media_client.put_loop/delete_loop`) : corps brut, Content-Type sans paramètre,
+  `repetitions` en query (absent = sans fin) ; 409/413/415/400 relayés ; 404 de lab-media (route
+  absente avant I6) et tout autre code ⇒ 502, jamais « haut-parleur inconnu »
+- [x] Inventaire (`parse_loop`) : validation stricte comme `output` (état connu, `active` concordant
+  avec l'état, entiers hors booléen, 1–1000, RFC 3339, durée finie ≥ 0) ; un champ faux ⇒ null.
+  Cache ramené à 3 s tant qu'une boucle est active (compteur relu toutes les 3 s)
+- [x] Pont I7 `POST/DELETE /api/bridge/model-speakers/<id>/loop/` : clé d'abord (même 404), 413 sur
+  taille annoncée avant lecture, droit « Parler » du MODÈLE (sinon même 404), coupure ignorée ;
+  contrôles locaux ≤ 5 Mio, audio/webm|ogg|mp4 (paramètres tolérés), répétitions vides ou 1–1000.
+  Erreurs `{"error", "detail"}` ; 201 rend l'objet `loop` (null s'il est illisible). Journal :
+  emails, id, taille — jamais clé, contenu ni nom de fichier
+- [x] I4 v4 : `loop` toujours présent (null), entre `output` et `paths`
+- [x] Keycloak `POST/DELETE /api/devices/<slug>/loop/` : imposer = droit « Parler » + coupure
+  inactive (sinon 403 `cutoff`) ; arrêter = tout titulaire du droit ; `loop` dans `/api/devices/`
+- [x] Retrait du droit « Parler » (DELETE/PATCH de Grant) ⇒ DELETE I6 si la dernière boucle du
+  haut-parleur a été imposée par cet email et n'est pas déjà arrêtée (jamais celle d'un autre)
+- [x] Direct : « Imposer une écoute en boucle » (copie de l'enregistreur de google-agenda, non
+  importée ; ≤ 120 s, arrêt auto, répétitions ou sans fin), état « En cours · joué N fois / sur M »,
+  « En pause (parole en cours) », « Terminé », « Erreur », « Arrêter la boucle » ; désactivé si non
+  audible ou boucle active ; relecture 3 s tant qu'une boucle est active, 10 s sinon
+**Vérifié le :** 2026-11-27 — non déployé. `essai.sh peripheriques` (`settings_test`) : 311 tests OK
+(51 nouveaux dans `test_boucle_haut_parleur`, 4 assertions de forme étendues de `loop`) ;
+`makemigrations --check` sans écart ; 0010 jouée avant/arrière/avant sur PostgreSQL jetable ;
+`ng build` vert. Non vérifié : I6 réel de lab-media (secteur L, pas encore en service),
+navigateur réel (MediaRecorder), son réel.

@@ -60,6 +60,8 @@ class DeviceTests(TestCase):
             'has_audio': True, 'kind': 'webcam', 'state': 'legacy',
             'paths': {'av': 'webcam/av', 'video': 'webcam/video', 'audio': 'webcam/audio',
                       'talk': None},
+            'output': None,                     # haut-parleur seulement (contrat haut-parleur v2)
+            'loop': None,                       # haut-parleur seulement (contrat haut-parleur v3)
             'video': {'allowed': False, 'since': None},
             'audio': {'allowed': True, 'since': since.isoformat().replace('+00:00', 'Z')},
             'speaker': {'allowed': False, 'since': None},
