@@ -10,7 +10,9 @@ Activer :
      le hook refuse toute lecture par jeton Keycloak (fail closed, même lab-media injoignable) ;
   2. toutes les lectures en cours sont expulsées, WebRTC et HLS, sauf celles du pont (I2) ;
   3. chaque webcam dont l'enregistrement est actif passe à `record=false` dans lab-media et
-     entre dans `paused` — la liste exacte de ce qu'il faudra rétablir.
+     entre dans `paused` — la liste exacte de ce qu'il faudra rétablir ;
+  4. les écoutes en boucle imposées par la page Direct sont arrêtées (contrat haut-parleur
+     v3.2, §10.10) — celles du pont y échappent, comme sa parole ; rien ne reprend à la levée.
 Désactiver : exactement les webcams de `paused` repassent à `record=true` ; une webcam oubliée
 entre-temps (ici ou dans lab-media) est ignorée ; puis la coupure est levée.
 
@@ -25,7 +27,7 @@ from django.db import transaction
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import inventory, media_client
+from . import inventory, loops, media_client
 from .access import iso, now_s
 from .kick import kick_direct
 from .models import Cutoff, Device
@@ -78,6 +80,10 @@ def activate(by: str) -> Cutoff:
     kick_direct(sessions_errors)
     if sessions_errors:
         media_errors.append('sessions')
+    # 2 bis. Écoutes en boucle de la page Direct (le pont y échappe) : impose() refuse déjà les
+    # nouvelles depuis l'étape 1.
+    if not loops.stop_all_for_cutoff(by):
+        media_errors.append('loops')
     # 3. Enregistrements. L'inventaire est relu (forcé) ; injoignable ⇒ dernier état connu.
     if not inventory.sync(force=True):
         media_errors.append('inventory')

@@ -39,13 +39,16 @@
         }
       } @else {
         <p class="cutoff-text">
-          Couper interrompt toutes les lectures en direct par cette application et arrête tous les
-          enregistrements ; à la réactivation, chaque webcam reprend son réglage d’enregistrement
-          d’avant. La relecture des enregistrements existants n’est pas concernée.
+          Couper interrompt toutes les lectures en direct par cette application, arrête tous les
+          enregistrements et les écoutes en boucle imposées depuis cette application ; à la
+          réactivation, chaque webcam reprend son réglage d’enregistrement
+          d’avant, mais aucune écoute en boucle n’est relancée. La relecture des enregistrements
+          existants n’est pas concernée.
         </p>
       }
       <p class="cutoff-note">
-        L’accès accordé par le pont de l’agenda (personnes en lien avec un modèle) n’est pas coupé.
+        L’accès accordé par le pont de l’agenda (personnes en lien avec un modèle) n’est pas coupé,
+        écoutes en boucle comprises.
       </p>
 
       @if (stopFailures().length || restoreFailures().length || c.media_errors.length) {
@@ -83,7 +86,7 @@
         <div class="confirm-box cutoff-actions" data-test="cutoff-confirm">
           <span>
             @if (cutoffConfirm()) {
-              Couper le direct pour tous et arrêter tous les enregistrements ?
+              Couper le direct pour tous, arrêter tous les enregistrements et les écoutes en boucle de cette application ?
             } @else {
               Rétablir le direct et reprendre les enregistrements suspendus ?
             }

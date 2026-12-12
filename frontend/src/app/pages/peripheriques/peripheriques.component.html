@@ -57,6 +57,12 @@
             <dt>Modèle</dt><dd>{{ d.model || '—' }}</dd>
             <dt>Identifiant</dt><dd class="mono">{{ d.id }}</dd>
             <dt>Usage</dt><dd>Parler en direct (droit « Parler ») ; rien n’est enregistré ni écouté</dd>
+            <dt>Sortie</dt><dd><app-speaker-output [output]="d.output" [now]="now()" /></dd>
+            <dt>Parler</dt>
+            <dd data-test="speaker-talk-state">
+              @if (talkReason(d); as reason) { impossible — {{ reason }} }
+              @else { possible : la sortie est audible }
+            </dd>
             <dt>Droits accordés</dt><dd>{{ d.grants }}</dd>
           </dl>
           } @else {

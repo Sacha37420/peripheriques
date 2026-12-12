@@ -31,11 +31,20 @@ class Refused extends Error {
   standalone: true,
   template: `
     <div class="talk" [attr.data-phase]="phase()">
-      <button type="button" data-test="talk"
-              [class]="active() ? 'btn btn-danger' : 'btn btn-primary'"
-              [attr.aria-pressed]="active()" (click)="toggle()">
-        {{ active() ? 'Arrêter de parler' : 'Parler' }}
-      </button>
+      <!-- Infobulle sur l'enveloppe : un bouton désactivé n'en affiche pas partout. -->
+      <span class="talk-btn" [attr.title]="blocked() ? blockedReason : null">
+        <button type="button" data-test="talk"
+                [class]="active() ? 'btn btn-danger' : 'btn btn-primary'"
+                [disabled]="blocked()"
+                [attr.title]="blocked() ? blockedReason : null"
+                [attr.aria-describedby]="blocked() ? reasonId : null"
+                [attr.aria-pressed]="active()" (click)="toggle()">
+          {{ active() ? 'Arrêter de parler' : 'Parler' }}
+        </button>
+      </span>
+      @if (blocked()) {
+        <p class="status warn" [id]="reasonId" data-test="talk-blocked">{{ blockedReason }}</p>
+      }
       @switch (phase()) {
         @case ('starting') { <p class="status" role="status">Connexion au haut-parleur…</p> }
         @case ('talking') {
@@ -47,10 +56,12 @@ class Refused extends Error {
         @case ('cut') { <p class="error-msg" role="alert" data-test="talk-cut">{{ message() }}</p> }
         @case ('error') { <p class="error-msg" role="alert">{{ message() }}</p> }
         @default {
-          @if (othersTalking) {
-            <p class="status warn" data-test="talk-busy-hint">Quelqu’un parle peut-être déjà.</p>
-          } @else {
-            <p class="status">Rien n’est enregistré ; une seule personne parle à la fois.</p>
+          @if (!blocked()) {
+            @if (othersTalking) {
+              <p class="status warn" data-test="talk-busy-hint">Quelqu’un parle peut-être déjà.</p>
+            } @else {
+              <p class="status">Rien n’est enregistré ; une seule personne parle à la fois.</p>
+            }
           }
         }
       }
@@ -59,6 +70,7 @@ class Refused extends Error {
   styles: [`
     .talk { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
     .talk .btn { min-height: 44px; min-width: 44px; }
+    .talk .btn:disabled { cursor: not-allowed; }
     .status { color: var(--text-mute); font-size: var(--text-sm); }
     .status.live { color: var(--text); display: flex; align-items: center; gap: var(--space-2); }
     .status.warn { color: var(--text); }
@@ -70,6 +82,15 @@ export class TalkButtonComponent implements OnDestroy {
   @Input({ required: true }) path!: string;
   /** État connu du haut-parleur (« talking » : quelqu'un parle peut-être déjà). */
   @Input() othersTalking = false;
+  /**
+   * Raison pour laquelle on ne peut pas COMMENCER à parler (sortie non audible, contrat
+   * haut-parleur v2 §9.7) ; null = permis. Ne bloque que le démarrage : une parole en cours
+   * n'est jamais coupée par un changement de cette valeur (le bouton reste « Arrêter »).
+   */
+  @Input() blockedReason: string | null = null;
+
+  private static seq = 0;
+  readonly reasonId = `talk-reason-${++TalkButtonComponent.seq}`;
 
   private api = inject(ApiService);
   private kc = inject(KeycloakService);
@@ -87,11 +108,16 @@ export class TalkButtonComponent implements OnDestroy {
     return this.phase() === 'talking' || this.phase() === 'starting';
   }
 
+  /** Démarrage interdit (jamais l'arrêt d'une parole en cours). */
+  blocked(): boolean {
+    return !this.active() && !!this.blockedReason;
+  }
+
   toggle(): void {
     if (this.active()) {
       this.stop();
       this.phase.set('idle');
-    } else {
+    } else if (!this.blocked()) {
       void this.start();
     }
   }

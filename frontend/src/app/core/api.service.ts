@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   AdminDevice, AdminDeviceList, AdminDevicePatch, CutoffState, Device, Grant, GrantCreate, GrantDevice, Materiel,
-  GrantPatch, Me, Segment, Ticket, TicketRequest,
+  GrantPatch, Me, Segment, SpeakerLoop, Ticket, TicketRequest,
 } from './models';
 import { apiUrl } from './env';
 
@@ -34,6 +34,25 @@ export class ApiService {
 
   getDevices(): Observable<Device[]> {
     return this.http.get<Device[]>(`${this.base}/api/devices/`);
+  }
+
+  /**
+   * Impose une écoute en boucle sur un haut-parleur (contrat haut-parleur v3, §10.8) : droit
+   * « Parler » et coupure inactive. `repetitions` null = sans fin. Rend l'objet `loop` (201),
+   * ou null si le serveur média ne l'a pas décrit.
+   */
+  imposeLoop(slug: string, audio: Blob, mime: string, repetitions: number | null): Observable<SpeakerLoop | null> {
+    const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+    const form = new FormData();
+    form.append('audio', new File([audio], `message.${ext}`, { type: mime }));
+    form.append('repetitions', repetitions == null ? '' : String(repetitions));
+    return this.http.post<SpeakerLoop | null>(
+      `${this.base}/api/devices/${encodeURIComponent(slug)}/loop/`, form);
+  }
+
+  /** Arrête la boucle d'un haut-parleur (tout titulaire du droit « Parler »). */
+  stopLoop(slug: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/api/devices/${encodeURIComponent(slug)}/loop/`);
   }
 
   /** v4 — admin : TOUS les périphériques (sélecteur de la page Droits), indépendamment de tout Grant. */

@@ -21,6 +21,11 @@ Règles tenues ici :
 Contrat haut-parleur v1 (I4, I5) : la réponse gagne `speakers` (toujours présente, `[]` si
 aucun) — les haut-parleurs où le modèle a le droit « Parler » ; le même ticket sert aussi à
 PUBLIER (WHIP) sur leur chemin `talk`, le hook revérifiant le droit « Parler » du modèle.
+Contrat haut-parleur v2 (I4 v3) : chaque haut-parleur gagne `output` (état réel de la sortie,
+recopié de lab-media), absent quand il est inconnu.
+
+Contrat haut-parleur v3 (I4 v4) : chaque haut-parleur gagne `loop` (objet d'I6 recopié, ou
+null). I7 : `POST/DELETE /api/bridge/model-speakers/<id>/loop/` (`model_speaker_loop`).
 
 Ticket (I2) : `pt1.` + `django.core.signing.dumps` (SECRET_KEY, sel propre) de
 `{"m": model, "v": viewer, "exp": epoch}` — 120 s pour OUVRIR des sessions WebRTC.
@@ -38,10 +43,12 @@ from django.conf import settings
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
-from . import inventory
+from django.http.multipartparser import MultiPartParserError
+
+from . import inventory, loops
 from .access import iso, kind_allowed, rights_for
 from .models import Device
 
@@ -149,13 +156,22 @@ def model_speakers(model_email: str) -> list[dict]:
                          key=lambda d: (d.label.casefold(), d.slug)):
         if not kind_allowed(rights_for(model_email, device), 'talk'):
             continue
-        out.append({
+        item = {
             'id': device.slug,
             'label': device.label,
             'connected': device.connected,
             'state': device.state,
-            'paths': {'talk': device.path_talk},
-        })
+        }
+        # I4 v3 : `output` recopié d'I1 v2 (sans recalcul, `audible` forcé à faux hors
+        # idle/talking). Sortie inconnue ⇒ clé ABSENTE, que le consommateur traite comme
+        # « audible: false, état inconnu » (§9.6). Jamais pcm, carte ni error_detail.
+        output = device.output_view()
+        if output is not None:
+            item['output'] = output
+        # I4 v4 : `loop` toujours présent (objet d'I6 recopié, null si aucun ou illisible).
+        item['loop'] = device.loop_view()
+        item['paths'] = {'talk': device.path_talk}
+        out.append(item)
     return out
 
 
@@ -186,3 +202,84 @@ def model_cameras(request):
              viewer, model, len(devices), len(speakers))
     return JsonResponse({'model_email': model, 'devices': devices, 'speakers': speakers,
                          'ticket': ticket, 'expires_at': iso(expires_at)})
+
+
+# ── Vue I7 — boucle sur un haut-parleur d'un modèle (contrat haut-parleur v3) ──
+
+_LOOP_POST_FIELDS = {'model_email', 'viewer_email'}
+_LOOP_POST_OPTIONAL = {'repetitions'}
+
+
+def _loop_error(err: loops.LoopError) -> JsonResponse:
+    return JsonResponse(err.body(), status=err.status)
+
+
+def _single(qdict, key):
+    """Valeur unique d'un champ multipart ; None s'il est répété."""
+    values = qdict.getlist(key)
+    return values[0] if len(values) == 1 else None
+
+
+@csrf_exempt
+def model_speaker_loop(request, speaker_id):
+    """POST (multipart : model_email, viewer_email, audio, repetitions) — impose une boucle ;
+    DELETE (JSON {model_email, viewer_email}) — l'arrête.
+
+    Ordre : clé (même 404 que `model_cameras`), méthode, taille annoncée (413, avant lecture),
+    corps (400), droit `speaker` du MODÈLE sur ce haut-parleur (sinon le même 404 : l'existence
+    du haut-parleur n'est pas révélée), forme du message (413/415/400), puis lab-media.
+    La coupure n'est jamais consultée (v3.2 : la boucle du pont y échappe, comme sa parole). N'importe quel watcher d'un modèle qui a le droit peut
+    arrêter la boucle (google-agenda a vérifié qu'il est watcher de ce modèle)."""
+    # 1. Clé — avant toute autre chose, méthode comprise.
+    if not key_ok(request.META.get('HTTP_AUTHORIZATION')):
+        return _not_found()
+    if request.method not in ('POST', 'DELETE'):
+        return JsonResponse({'detail': 'Méthode non autorisée.'}, status=405,
+                            headers={'Allow': 'POST, DELETE'})
+    if request.method == 'POST':
+        if loops.too_long(request.META.get('CONTENT_LENGTH')):
+            return _loop_error(loops.LoopError(413, 'too_large'))
+        if request.content_type != 'multipart/form-data':
+            return _bad('Corps multipart attendu : model_email, viewer_email, audio, repetitions.')
+        try:
+            post, files = request.POST, request.FILES
+        except (MultiPartParserError, ValueError):
+            return _bad('Corps multipart illisible.')
+        fields = set(post)
+        if not (_LOOP_POST_FIELDS <= fields <= _LOOP_POST_FIELDS | _LOOP_POST_OPTIONAL) \
+                or set(files) != {'audio'} or len(files.getlist('audio')) != 1:
+            return _bad('Champs attendus : model_email, viewer_email, audio, repetitions.')
+        model, viewer = _email(_single(post, 'model_email')), _email(_single(post, 'viewer_email'))
+        repetitions = post.getlist('repetitions')
+        if len(repetitions) > 1:
+            return _loop_error(loops.LoopError(400, 'bad_repetitions'))
+    else:
+        try:
+            body = json.loads(request.body or b'')
+        except (ValueError, UnicodeDecodeError):
+            return _bad('Corps JSON attendu.')
+        if not isinstance(body, dict) or set(body) != _FIELDS:
+            return _bad('Champs attendus : model_email, viewer_email.')
+        model, viewer = _email(body['model_email']), _email(body['viewer_email'])
+    if model is None or viewer is None:
+        return _bad('Email invalide.')
+
+    # 2. Droit « Parler » du modèle, relu en base à l'instant de l'appel.
+    device = loops.speaker(speaker_id)
+    if device is None or not loops.may_speak(model, device):
+        log.info('Pont : boucle refusée sur %s pour %s (watcher %s) — haut-parleur inconnu ou '
+                 'sans droit', speaker_id if isinstance(speaker_id, str) else '?', model, viewer)
+        return _not_found()
+
+    # 3. Action.
+    try:
+        if request.method == 'DELETE':
+            loops.stop(device, by=model, viewer_email=viewer, origin='bridge')
+            return HttpResponse(status=204)
+        upload = loops.check_upload(files.get('audio'),
+                                    repetitions[0] if repetitions else None)
+        status, loop = loops.impose(device, upload, email=model, viewer_email=viewer,
+                                    origin='bridge')
+    except loops.LoopError as err:
+        return _loop_error(err)
+    return JsonResponse(loop, status=status, safe=False)

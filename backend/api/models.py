@@ -2,6 +2,14 @@ from django.db import models
 from django.db.models.functions import Lower, Trim
 
 
+# Champs de `output` (I1 v2, contrat haut-parleur §9.4), dans l'ordre du contrat.
+OUTPUT_FIELDS = ('plugged', 'volume_pct', 'muted', 'auto_muted_by', 'audible', 'min_volume_pct',
+                 'checked_at')
+# Champs de `loop` (I6, contrat haut-parleur v3 §10.4), dans l'ordre du contrat.
+LOOP_FIELDS = ('active', 'state', 'play_count', 'repetitions', 'started_at', 'duration_s',
+               'error_detail')
+
+
 class Device(models.Model):
     """Périphérique de l'hôte tel que lab-media le décrit (contrat webcams, I0/I1).
 
@@ -44,6 +52,19 @@ class Device(models.Model):
     # Chemin de prise de parole d'un haut-parleur (`paths.talk` d'I1) : on y PUBLIE, personne
     # ne le lit jamais. Vide pour une webcam.
     path_talk = models.CharField(max_length=120, blank=True, default='')
+    # État réel de la sortie d'un haut-parleur (contrat haut-parleur v2, I1 v2 §9.4), tel que
+    # validé par `api.inventory.parse_output` : {plugged, volume_pct, muted, auto_muted_by,
+    # audible, min_volume_pct, checked_at}. None = inconnu (lab-media d'avant la v2, objet mal
+    # formé) ⇒ jamais audible. Toujours None pour une webcam. Un seul champ JSON plutôt que
+    # sept colonnes : c'est un instantané recopié de lab-media, jamais filtré ni modifié ici,
+    # et toujours rendu d'un bloc (API du frontend, pont I4 v3). AFFICHAGE SEUL : ni le hook
+    # ni aucune décision de droits ne le consulte (§9.8).
+    output = models.JSONField(null=True, blank=True, default=None)
+    # Boucle imposée sur un haut-parleur (contrat haut-parleur v3, I6 / I1 v3) : objet `loop`
+    # validé par `api.inventory.parse_loop` ({active, state, play_count, repetitions,
+    # started_at, duration_s, error_detail}), recopié de lab-media ; None = aucune boucle connue
+    # ou objet mal formé. Toujours None pour une webcam. Le message lui-même n'est jamais ici.
+    loop = models.JSONField(null=True, blank=True, default=None)
     # Faux quand la dernière lecture réussie de l'inventaire ne le contenait plus.
     listed = models.BooleanField(default=True)
 
@@ -73,6 +94,25 @@ class Device(models.Model):
     @property
     def is_speaker(self) -> bool:
         return self.kind == 'speaker'
+
+    def output_view(self) -> dict | None:
+        """`output` à rendre (frontend, pont) : copie des seuls champs d'I1 v2, `audible` vrai
+        uniquement s'il l'était et que le lecteur est prêt (idle/talking) ; None si inconnu ou
+        webcam."""
+        out = self.output
+        if not self.is_speaker or not isinstance(out, dict):
+            return None
+        view = {k: out.get(k) for k in OUTPUT_FIELDS}
+        view['audible'] = out.get('audible') is True and self.state in ('idle', 'talking')
+        return view
+
+    def loop_view(self) -> dict | None:
+        """`loop` à rendre (frontend, pont I4 v4) : copie des seuls champs d'I6 ; None si
+        inconnu ou webcam."""
+        loop = self.loop
+        if not self.is_speaker or not isinstance(loop, dict):
+            return None
+        return {k: loop.get(k) for k in LOOP_FIELDS}
 
     def paths(self) -> dict[str, str | None]:
         """Chemins connus, par kind ; None si absent (pas de micro, pas de haut-parleur)."""
@@ -198,3 +238,46 @@ class Cutoff(models.Model):
     @classmethod
     def is_active(cls) -> bool:
         return cls.objects.filter(pk=1, active=True).exists()
+
+
+class SpeakerLoop(models.Model):
+    """Journal des boucles imposées sur un haut-parleur (contrat haut-parleur v3, §10.6).
+
+    Une ligne par boucle ACCEPTÉE par lab-media (201). Toutes les boucles passent par
+    peripheriques (seule app à détenir les identifiants du préfixe `speaker`) : la ligne la plus
+    récente d'un haut-parleur est donc celle de la boucle qu'il porte (ou a portée en dernier).
+
+      * `email` : compte dont le droit « Parler » a permis d'imposer la boucle — le MODÈLE pour
+        le pont, l'utilisateur connecté pour une route Keycloak. Retirer son droit `speaker`
+        sur ce haut-parleur arrête la boucle (`api.loops.stop_revoked`), comme la révocation
+        expulse la parole ;
+      * `viewer_email` : watcher de google-agenda qui l'a imposée (pont), vide sinon ;
+      * `origin` : `bridge` ou `keycloak` ;
+      * `size` : taille du message en octets (le message, lui, n'est jamais gardé ici) ;
+      * `stopped_at`/`stop_reason`/`stopped_by` : arrêt demandé par peripheriques (route
+        DELETE, révocation ou coupure). Une boucle finie d'elle-même chez lab-media (`finished`,
+        `error`) garde `stopped_at` vide : elle n'est de toute façon plus active.
+    """
+
+    ORIGINS = (('bridge', 'Pont google-agenda'), ('keycloak', 'Jeton Keycloak'))
+    REASONS = (('', ''), ('stopped', 'Arrêtée'), ('revoked', 'Droit retiré'),
+               ('cutoff', 'Coupure'))
+
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name='loops')
+    email = models.EmailField(max_length=255)
+    viewer_email = models.EmailField(max_length=255, blank=True, default='')
+    origin = models.CharField(max_length=10, choices=ORIGINS)
+    size = models.PositiveIntegerField(default=0)
+    repetitions = models.PositiveSmallIntegerField(null=True, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    stopped_at = models.DateTimeField(null=True, blank=True)
+    stop_reason = models.CharField(max_length=10, blank=True, default='', choices=REASONS)
+    stopped_by = models.EmailField(max_length=255, blank=True, default='')
+
+    class Meta:
+        db_table = 'speaker_loops'
+        ordering = ['-started_at', '-id']
+        indexes = [models.Index(fields=['device', '-started_at'], name='speaker_loop_device_idx')]
+
+    def __str__(self) -> str:
+        return f'{self.email} → {self.device_id} ({self.started_at:%Y-%m-%d %H:%M})'

@@ -3,7 +3,7 @@
     <div>
       <h1>Direct</h1>
       <p class="subtitle">Vidéo et son en temps réel des périphériques auxquels vous avez accès ;
-        prise de parole sur les haut-parleurs où vous y êtes autorisé.</p>
+        prise de parole et écoute en boucle sur les haut-parleurs où vous y êtes autorisé.</p>
     </div>
     <button type="button" class="btn btn-ghost" (click)="load()" [disabled]="loading()">Actualiser</button>
   </header>
@@ -24,14 +24,24 @@
             <header class="device-head">
               <h2>{{ sp.label }}</h2>
               <span class="badge badge-blue">Haut-parleur</span>
-              @if (sp.online) {
-                <span class="badge badge-green">Disponible</span>
-              } @else {
+              @if (!sp.online) {
                 <span class="badge badge-gray">Indisponible</span>
+              } @else if (sp.output?.audible === true) {
+                <span class="badge badge-green" data-test="speaker-audible">Audible</span>
+              } @else {
+                <span class="badge badge-yellow" data-test="speaker-not-audible">Non audible</span>
               }
             </header>
-            @if (sp.paths.talk && sp.online) {
-              <app-talk-button [path]="sp.paths.talk" [othersTalking]="sp.state === 'talking'" />
+            <app-speaker-output [output]="sp.output" [now]="now()" />
+            @if (sp.paths.talk) {
+              <!-- Jamais masqué : désactivé avec sa raison si la sortie n'est pas audible
+                   (contrat haut-parleur v2, §9.7) ; une parole en cours n'est pas coupée. -->
+              <app-talk-button [path]="sp.paths.talk" [othersTalking]="sp.state === 'talking'"
+                               [blockedReason]="blockReason(sp)" />
+              <!-- Écoute en boucle imposée (contrat haut-parleur v3, §10.8) : même règle
+                   d'audibilité que « Parler », côté interface seulement. -->
+              <app-speaker-loop [slug]="sp.slug" [loop]="sp.loop" [blockedReason]="blockReason(sp)"
+                                (changed)="onLoopChanged(sp.slug, $event)" />
             } @else {
               <p class="offline">Le haut-parleur n’est pas disponible pour le moment.</p>
             }
