@@ -147,10 +147,16 @@
           <span class="no-mic" data-test="grant-no-mic">Sans micro : vidéo seule</span>
         }
       }
-      <button type="submit" class="btn btn-primary" data-test="grant-submit" [disabled]="submitting()">
+      <button type="submit" class="btn btn-primary" data-test="grant-submit"
+              [disabled]="submitting() || !device()">
         Accorder
       </button>
     </div>
+    @if (!loading() && !loadErrors().length && !devices().length) {
+      <p class="grant-note" role="status" data-test="grant-no-device">
+        Aucun périphérique détecté pour l’instant : branchez une webcam sur l’hôte, puis « Actualiser ».
+      </p>
+    }
     <p class="grant-note" data-test="grant-note">
       Un droit — y compris à votre propre email — ne donne accès qu’aux enregistrements
       postérieurs à son octroi.
