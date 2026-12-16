@@ -121,7 +121,7 @@ export class GrantsComponent implements OnInit {
   // ── Ajout ──
   submit(event: Event): void {
     event.preventDefault();
-    if (this.submitting()) return;
+    if (this.submitting() || !this.device()) return;
     this.submitting.set(true);
     this.formErrors.set([]);
     this.formSuccess.set('');

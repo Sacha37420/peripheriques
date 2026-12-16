@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from api import keycloak_admin
+from api.access import rights_for, tracks_at
 from api.models import Grant, MediaSession
 
 from .helpers import ADMIN, MEMBER, OTHER, admin_token, bearer, make_token, patch_jwks
@@ -178,6 +179,29 @@ class GrantTests(TestCase):
         self.assertEqual(sorted(c.args for c in kick.call_args_list),
                          [('webrtc', 's-av'), ('webrtc', 's-v')])
         self.assertEqual(set(MediaSession.objects.values_list('id', flat=True)), {'s-a', 's-other'})
+
+    def test_regrant_after_revocation_resets_since(self, _kc):
+        """README, « Droits par email » : retirer puis redonner un droit remet son point de
+        départ à zéro — les enregistrements faits entre-temps ne redeviennent pas relisibles."""
+        old = timezone.now().replace(microsecond=0) - timedelta(days=1)
+        g = Grant.objects.create(email=MEMBER, device_id='webcam-ancienne', video=True,
+                                 video_since=old, audio=True, audio_since=old, granted_by=ADMIN)
+        before = timezone.now().replace(microsecond=0)
+        midway = old + timedelta(hours=1)
+        # Retrait puis ré-octroi de la vidéo par PATCH (le micro reste : un PATCH ne peut pas
+        # tout retirer ; aucune session ouverte : rien à expulser).
+        self.assertEqual(self.patch(g.id, {'video': False}).status_code, 200)
+        r = self.patch(g.id, {'video': True})
+        self.assertEqual(r.status_code, 200, r.content)
+        g.refresh_from_db()
+        self.assertGreaterEqual(g.video_since, before)
+        self.assertEqual(g.audio_since, old)
+        self.assertEqual(tracks_at(rights_for(MEMBER, 'webcam-ancienne'), midway), ['audio'])
+        # Même règle par suppression puis nouvel octroi.
+        self.assertEqual(self.client.delete(f'/api/grants/{g.id}/', **bearer(admin_token())).status_code, 204)
+        self.assertEqual(self.post({'email': MEMBER, 'device': 'webcam-ancienne', 'video': True}).status_code, 201)
+        self.assertGreaterEqual(Grant.objects.get(email=MEMBER).video_since, before)
+        self.assertEqual(tracks_at(rights_for(MEMBER, 'webcam-ancienne'), midway), [])
 
     @mock.patch('api.media_client.kick_session')
     @mock.patch('api.media_client.list_sessions')
