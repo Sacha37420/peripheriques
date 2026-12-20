@@ -119,7 +119,7 @@
               <span>
                 Oublier « {{ d.label }} » ?
                 @if (d.grants) { Ses {{ d.grants }} droit(s) seront supprimés. }
-                Ses enregistrements ne seront plus consultables ici.
+                @if (d.kind !== 'speaker') { Ses enregistrements ne seront plus consultables ici. }
                 S’il est rebranché, il réapparaîtra comme un nouveau périphérique.
               </span>
               <button type="button" class="btn btn-danger" data-test="forget-confirm"
