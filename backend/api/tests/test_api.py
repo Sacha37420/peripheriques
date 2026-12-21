@@ -147,6 +147,17 @@ class GrantTests(TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn('non_field_errors', r.json())
 
+    def test_refusal_messages_name_the_interface_not_http_verbs(self, _kc):
+        # Ces messages s'affichent tels quels dans la page Droits.
+        self.assertEqual(self.post({'email': OTHER, 'device': 'webcam-ancienne', 'video': True}).status_code, 201)
+        dup = self.post({'email': OTHER, 'device': 'webcam-ancienne', 'audio': True})
+        g = Grant.objects.get(email=OTHER)
+        none = self.patch(g.id, {'video': False})
+        self.assertEqual((dup.status_code, none.status_code), (400, 400))
+        for msgs in (dup.json()['non_field_errors'], none.json()['non_field_errors']):
+            self.assertNotRegex(' '.join(msgs), r'PATCH|DELETE')
+        self.assertIn('« Révoquer »', none.json()['non_field_errors'][0])
+
     def test_create_unknown_device_400(self, _kc):
         self.assertEqual(self.post({'email': OTHER, 'device': 'nope', 'video': True}).status_code, 400)
 

@@ -233,6 +233,16 @@ export class RecordingsComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Lecteur en échec (lien expiré, droit retiré, serveur média indisponible) : le dire. */
+  mediaError(p: Playback): void {
+    if (this.playback() !== p) return;
+    this.playback.set({
+      ...p, ticket: null, url: '',
+      errors: ['La lecture a échoué (lien expiré, droit retiré ou serveur média indisponible) : '
+        + 'cliquez de nouveau sur « Lire ».'],
+    });
+  }
+
   /** Arrête la lecture, libère la connexion et retire le lecteur. */
   stop(): void {
     this.ticketSub?.unsubscribe();

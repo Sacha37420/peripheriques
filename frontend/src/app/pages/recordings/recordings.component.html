@@ -50,9 +50,9 @@
           </div>
         } @else if (p.ticket) {
           @if (hasVideo(p.ticket)) {
-            <video #media controls autoplay playsinline [src]="p.url"></video>
+            <video #media controls autoplay playsinline [src]="p.url" (error)="mediaError(p)"></video>
           } @else {
-            <audio #media controls autoplay [src]="p.url"></audio>
+            <audio #media controls autoplay [src]="p.url" (error)="mediaError(p)"></audio>
           }
         } @else {
           <p class="loading-msg">Préparation de la lecture…</p>

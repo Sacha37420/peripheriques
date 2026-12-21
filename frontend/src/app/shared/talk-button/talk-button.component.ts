@@ -214,8 +214,14 @@ export class TalkButtonComponent implements OnDestroy {
       throw new Error(`WHIP HTTP ${res.status}`);
     }
     const location = res.headers.get('Location');
-    if (location) this.session = new URL(location, res.url).toString();
-    if (gen !== this.generation) throw new Error('obsolète');
+    const session = location ? new URL(location, res.url).toString() : undefined;
+    if (gen !== this.generation) {
+      // Arrêtée pendant la publication : la session vient d'être créée, la rendre tout de suite
+      // (sinon la place de publication reste prise jusqu'à l'expiration côté MediaMTX).
+      if (session) this.deleteSession(session);
+      throw new Error('obsolète');
+    }
+    this.session = session;
 
     await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });
     await Promise.race([
@@ -258,13 +264,17 @@ export class TalkButtonComponent implements OnDestroy {
     if (this.session) {
       const url = this.session;
       this.session = undefined;
-      // Fin de parole côté MediaMTX tout de suite (best-effort ; la fermeture suffit sinon).
-      const token = this.kc.getToken();
-      void fetch(url, {
-        method: 'DELETE',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        keepalive: true,
-      }).catch(() => undefined);
+      this.deleteSession(url);
     }
+  }
+
+  /** Fin de parole côté MediaMTX tout de suite (best-effort ; la fermeture suffit sinon). */
+  private deleteSession(url: string): void {
+    const token = this.kc.getToken();
+    void fetch(url, {
+      method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      keepalive: true,
+    }).catch(() => undefined);
   }
 }

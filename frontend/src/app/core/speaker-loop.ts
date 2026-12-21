@@ -26,7 +26,7 @@ export function loopLabel(loop: SpeakerLoop): string {
     case 'finished':
       return `Terminé · ${played(loop.play_count)}`;
     case 'stopped':
-      return `Terminé (arrêtée) · ${played(loop.play_count)}`;
+      return `Terminé (arrêt demandé) · ${played(loop.play_count)}`;
     case 'error':
       return 'Erreur';
   }
