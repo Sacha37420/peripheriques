@@ -232,7 +232,11 @@ export function apiErrorMessages(err: unknown): string[] {
     out.push(body.trim());
   }
   if (!out.length) {
-    out.push(e?.status ? `Erreur ${e.status}` : 'Erreur réseau — serveur injoignable.');
+    out.push(!e?.status
+      ? 'Serveur injoignable : vérifiez la connexion, puis réessayez.'
+      : e.status === 403 ? 'Accès refusé : vos droits ont peut-être changé, actualisez la page.'
+      : e.status === 404 ? 'Élément introuvable : il a peut-être été supprimé, actualisez la page.'
+      : 'Le serveur n’a pas pu traiter la demande : réessayez dans un instant.');
   }
   return out;
 }

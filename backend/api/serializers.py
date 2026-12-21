@@ -4,14 +4,16 @@ from .access import iso
 from .models import Device, Grant
 
 NEED_ONE = 'Au moins un droit (vidéo ou micro) est requis.'
-NEED_ONE_PATCH = 'Au moins un droit (vidéo ou micro) est requis. Pour tout retirer, utiliser DELETE.'
+NEED_ONE_PATCH = ('Au moins un droit (vidéo ou micro) est requis. '
+                  'Pour tout retirer, utilisez « Révoquer ».')
 NO_ACCOUNT = 'Aucun compte du lab avec cet email.'
 NO_MIC = "Ce périphérique n'a pas de micro : seul le droit Vidéo peut être accordé."
-ALREADY = 'Un droit existe déjà pour cet email sur ce périphérique : utiliser PATCH.'
+ALREADY = ('Un droit existe déjà pour cet email sur ce périphérique : '
+           'modifiez-le dans la liste des droits.')
 # Contrat haut-parleur : « Parler » sur un haut-parleur seulement, et seulement « Parler ».
 NEED_SPEAKER = 'Le droit Parler est requis sur un haut-parleur.'
 NEED_SPEAKER_PATCH = ('Le droit Parler est requis sur un haut-parleur. '
-                      'Pour tout retirer, utiliser DELETE.')
+                      'Pour tout retirer, utilisez « Révoquer ».')
 SPEAKER_ONLY = "Un haut-parleur ne se regarde ni ne s'écoute : seul le droit Parler peut être accordé."
 NOT_A_SPEAKER = "Ce périphérique n'est pas un haut-parleur : le droit Parler ne peut pas être accordé."
 
