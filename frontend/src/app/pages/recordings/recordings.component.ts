@@ -25,7 +25,7 @@ interface Block {
 
 interface Tick { label: string; pos: number; }
 
-interface Playback { start: number; ticket: Ticket | null; url: string; errors: string[]; }
+interface Playback { start: number; ticket: Ticket | null; url: string; errors: string[]; note?: string; }
 
 function segClass(seg: Segment): 'av' | 'video' | 'audio' {
   const v = seg.tracks.includes('video');
@@ -164,6 +164,9 @@ export class RecordingsComponent implements OnInit, OnDestroy {
   }
 
   onDate(value: string): void {
+    // Page ouverte avant minuit : le « jour courant » avance avec l'horloge.
+    const today = parisDate();
+    if (today > this.maxDate()) this.maxDate.set(today);
     if (!value || value === this.date()) return;
     if (value < this.minDate() || value > this.maxDate()) return;
     this.date.set(value);
@@ -220,12 +223,15 @@ export class RecordingsComponent implements OnInit, OnDestroy {
   private play(startMs: number, seconds: number): void {
     this.stop();
     const duration_s = Math.max(1, Math.min(MAX_TICKET_S, seconds));
-    this.playback.set({ start: startMs, ticket: null, url: '', errors: [] });
+    const note = seconds > MAX_TICKET_S
+      ? 'Lecture limitée à 1 h : cliquez dans la frise pour écouter un autre moment.'
+      : undefined;
+    this.playback.set({ start: startMs, ticket: null, url: '', errors: [], note });
     this.ticketSub = this.api.createTicket({
       device: this.slug(), start: isoSeconds(startMs), duration_s,
     }).subscribe({
       next: ticket => this.playback.set({
-        start: startMs, ticket, url: this.api.ticketUrl(ticket), errors: [],
+        start: startMs, ticket, url: this.api.ticketUrl(ticket), errors: [], note,
       }),
       error: err => this.playback.set({
         start: startMs, ticket: null, url: '', errors: apiErrorMessages(err),

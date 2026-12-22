@@ -44,6 +44,7 @@
           <h3>Lecture : {{ fmtDateTime(p.start) }}</h3>
           <button type="button" class="btn btn-secondary" (click)="stop()">Fermer</button>
         </div>
+        @if (p.note) { <p class="loading-msg" data-test="player-note">{{ p.note }}</p> }
         @if (p.errors.length) {
           <div role="alert">
             @for (msg of p.errors; track $index) { <p class="error-msg">{{ msg }}</p> }
