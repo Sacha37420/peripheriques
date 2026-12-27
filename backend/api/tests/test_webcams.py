@@ -227,6 +227,25 @@ class InventorySyncTests(WebcamCase):
         item = next(d for d in self.admin_list().json()['items'] if d['id'] == CAM)
         self.assertEqual((item['listed'], item['grants']), (False, 1))
 
+    def test_absent_from_inventory_is_no_longer_connected_and_can_be_forgotten(self):
+        # Disparu de la liste alors qu'il était branché : il ne reste pas « branché »
+        # (le bouton « Oublier » n'est offert que débranché) et l'oubli aboutit.
+        self.plug(device_item(CAM))
+        self.admin_list()
+        self.assertTrue(Device.objects.get(slug=CAM).connected)
+        self.fake.devices.pop()
+        inventory.invalidate()
+        item = next(d for d in self.admin_list().json()['items'] if d['id'] == CAM)
+        self.assertEqual((item['listed'], item['connected']), (False, False))
+        r = self.client.delete(f'/api/admin/devices/{CAM}/', **self.admin)
+        self.assertEqual(r.status_code, 204)
+        self.assertFalse(Device.objects.filter(slug=CAM).exists())
+        # Rebranché : I1 fait de nouveau foi.
+        self.plug(device_item(CAM))
+        inventory.invalidate()
+        item = next(d for d in self.admin_list().json()['items'] if d['id'] == CAM)
+        self.assertEqual((item['listed'], item['connected']), (True, True))
+
 
 # ── Gestion réservée aux administrateurs des droits ──────────────────────────
 

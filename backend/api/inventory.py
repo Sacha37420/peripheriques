@@ -17,7 +17,8 @@ Règles :
   * un chemin déjà porté par un autre périphérique fait ignorer l'entrée : un périphérique ne
     peut jamais hériter des droits d'un autre en reprenant ses chemins ;
   * un périphérique connu ici mais absent d'une liste lue avec succès n'est pas supprimé
-    (ses droits non plus) : il est marqué `listed=False` et un admin peut l'oublier.
+    (ses droits non plus) : il est marqué `listed=False` (et non branché) et un admin peut
+    l'oublier.
 """
 from __future__ import annotations
 
@@ -414,7 +415,10 @@ def apply(items) -> None:
                 for k in changed:
                     setattr(device, k, fields[k])
                 device.save(update_fields=changed)
-        Device.objects.exclude(slug__in=seen).filter(listed=True).update(listed=False)
+        # Absent de la liste : plus « branché » (sinon il ne pourrait pas être oublié, et un
+        # haut-parleur resterait affiché prêt) ; I1 rétablit `connected` s'il revient.
+        Device.objects.exclude(slug__in=seen).filter(listed=True).update(listed=False,
+                                                                         connected=False)
 
 
 def device_fields(item) -> dict | None:

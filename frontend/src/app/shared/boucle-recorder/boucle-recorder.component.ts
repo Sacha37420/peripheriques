@@ -124,6 +124,9 @@ export class BoucleRecorderComponent implements OnDestroy {
   private startedAt = 0;
   private tick?: ReturnType<typeof setInterval>;
   private result?: { blob: Blob; mime: string; duree_s: number };
+  /** Incrémenté par `discard()` : une demande de micro dépassée (double clic, annulation,
+   *  sortie de page pendant l'autorisation) rend aussitôt le micro qu'elle obtient. */
+  private gen = 0;
 
   get supported(): boolean {
     return typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
@@ -141,13 +144,20 @@ export class BoucleRecorderComponent implements OnDestroy {
 
   async start(): Promise<void> {
     this.discard();
+    const gen = this.gen;
     this.localError.set('');
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: false,
       });
+      if (gen !== this.gen) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      this.stream = stream;
     } catch (e) {
+      if (gen !== this.gen) return;
       const name = e instanceof DOMException ? e.name : '';
       this.localError.set(name === 'NotAllowedError' || name === 'SecurityError'
         ? 'Accès au micro refusé : autorisez le micro pour ce site.'
@@ -218,6 +228,7 @@ export class BoucleRecorderComponent implements OnDestroy {
   }
 
   private discard(): void {
+    this.gen++;
     clearInterval(this.tick);
     if (this.recorder) {
       this.recorder.onstop = null;

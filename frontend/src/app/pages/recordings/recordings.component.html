@@ -44,15 +44,16 @@
           <h3>Lecture : {{ fmtDateTime(p.start) }}</h3>
           <button type="button" class="btn btn-secondary" (click)="stop()">Fermer</button>
         </div>
+        @if (p.note) { <p class="loading-msg" data-test="player-note">{{ p.note }}</p> }
         @if (p.errors.length) {
           <div role="alert">
             @for (msg of p.errors; track $index) { <p class="error-msg">{{ msg }}</p> }
           </div>
         } @else if (p.ticket) {
           @if (hasVideo(p.ticket)) {
-            <video #media controls autoplay playsinline [src]="p.url"></video>
+            <video #media controls autoplay playsinline [src]="p.url" (error)="mediaError(p)"></video>
           } @else {
-            <audio #media controls autoplay [src]="p.url"></audio>
+            <audio #media controls autoplay [src]="p.url" (error)="mediaError(p)"></audio>
           }
         } @else {
           <p class="loading-msg">Préparation de la lecture…</p>
